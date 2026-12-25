@@ -1,26 +1,5 @@
 import nodemailer from 'nodemailer'
 
-const {
-  SMTP_HOST,
-  SMTP_PORT,
-  SMTP_USER,
-  SMTP_PASS,
-  SMTP_SECURE,
-  NOTIFY_EMAIL,
-} = process.env
-
-const emailConfigured = Boolean(SMTP_HOST && SMTP_USER && SMTP_PASS)
-
-let transporter = null
-if (emailConfigured) {
-  transporter = nodemailer.createTransport({
-    host: SMTP_HOST,
-    port: Number(SMTP_PORT) || 587,
-    secure: String(SMTP_SECURE) === 'true',
-    auth: { user: SMTP_USER, pass: SMTP_PASS },
-  })
-}
-
 function line(label, value) {
   return value ? `  ${label}: ${value}\n` : ''
 }
@@ -31,6 +10,24 @@ function line(label, value) {
  * so the notification is never silently lost.
  */
 export async function notifyNewOpportunity(opp) {
+  const {
+    SMTP_HOST,
+    SMTP_PORT,
+    SMTP_USER,
+    SMTP_PASS,
+    SMTP_SECURE,
+    NOTIFY_EMAIL,
+  } = process.env
+  const emailConfigured = Boolean(SMTP_HOST && SMTP_USER && SMTP_PASS)
+  const transporter = emailConfigured
+    ? nodemailer.createTransport({
+        host: SMTP_HOST,
+        port: Number(SMTP_PORT) || 587,
+        secure: String(SMTP_SECURE) === 'true',
+        auth: { user: SMTP_USER, pass: SMTP_PASS },
+      })
+    : null
+
   const summary =
     `\n🔔 New opportunity submitted\n` +
     line('Name', opp.name) +

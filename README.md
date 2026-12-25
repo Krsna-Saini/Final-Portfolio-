@@ -55,7 +55,7 @@ Visitors submit the **Contact** form; each submission is stored and shows up in 
 private `/inbox` page. If the API is unreachable, the form gracefully falls back to
 opening the visitor's mail app (`mailto:`).
 
-- **Storage:** a JSON file at `server/data/opportunities.json` (git-ignored, created on first write).
+- **Storage:** MongoDB through Mongoose. Set `MONGODB_URI` to a MongoDB Atlas connection string.
 - **Owner inbox** (`/inbox`): enter the admin passcode to view, mark read/unread, star,
   archive, reply (mailto) or delete submissions. Live unread badge + filters.
 - **Admin passcode:** set via the `ADMIN_KEY` env var. Defaults to `krishna-admin` — **change this**.
@@ -72,7 +72,11 @@ opening the visitor's mail app (`mailto:`).
 | `SMTP_PASS`    | SMTP password / app password |
 | `NOTIFY_EMAIL` | Where notifications are sent (defaults to `SMTP_USER`) |
 
-Create a `.env` file (git-ignored) in the project root to set these locally.
+Create a `.env` file (git-ignored) in the project root to set these locally. See `.env.example`.
+
+For combined Vercel hosting, add `MONGODB_URI` and `ADMIN_KEY` in the Vercel project environment settings.
+Allow the Vercel deployment to reach MongoDB Atlas (Atlas Network Access policy as appropriate for
+serverless/Vercel egress).
 
 ### API endpoints
 
