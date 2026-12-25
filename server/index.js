@@ -1,3 +1,4 @@
+import 'dotenv/config'
 import express from 'express'
 import cors from 'cors'
 import {
@@ -6,8 +7,11 @@ import {
   updateOpportunity,
   deleteOpportunity,
   getStats,
+  connectDatabase,
 } from './store.js'
 import { notifyNewOpportunity } from './notify.js'
+import { fileURLToPath } from 'node:url'
+import path from 'node:path'
 
 const PORT = Number(process.env.PORT) || 4000
 const ADMIN_KEY = process.env.ADMIN_KEY || 'krishna-admin'
@@ -97,7 +101,22 @@ app.delete('/api/opportunities/:id', requireAdmin, async (req, res) => {
   res.json({ ok: true })
 })
 
-app.listen(PORT, () => {
-  console.log(`\n  ▸ Portfolio API running on http://localhost:${PORT}`)
-  console.log(`  ▸ Admin key: ${ADMIN_KEY === 'krishna-admin' ? 'krishna-admin (default — change ADMIN_KEY in production)' : '****** (from env)'}\n`)
-})
+export default app
+
+const isMainModule =
+  process.argv[1] &&
+  path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url))
+
+if (isMainModule) {
+  connectDatabase()
+    .then(() => {
+      app.listen(PORT, () => {
+        console.log(`\n  ▸ Portfolio API running on http://localhost:${PORT}`)
+        console.log(`  ▸ Admin key: ${ADMIN_KEY === 'krishna-admin' ? 'krishna-admin (default — change ADMIN_KEY in production)' : '****** (from env)'}\n`)
+      })
+    })
+    .catch((error) => {
+      console.error('Could not connect to MongoDB:', error.message)
+      process.exitCode = 1
+    })
+}

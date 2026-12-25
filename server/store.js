@@ -1,95 +1,101 @@
-import { promises as fs } from 'node:fs'
-import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import mongoose, { Schema } from 'mongoose'
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url))
-const DATA_DIR = path.join(__dirname, 'data')
-const DATA_FILE = path.join(DATA_DIR, 'opportunities.json')
+let connectionPromise
 
-/** Serialized write queue so concurrent requests never corrupt the file. */
-let writeChain = Promise.resolve()
+const opportunitySchema = new Schema(
+  {
+    name: { type: String, required: true, maxlength: 120 },
+    email: { type: String, required: true, maxlength: 160 },
+    company: { type: String, default: '', maxlength: 160 },
+    type: { type: String, default: 'General', maxlength: 60 },
+    budget: { type: String, default: '', maxlength: 60 },
+    message: { type: String, required: true, maxlength: 4000 },
+    read: { type: Boolean, default: false },
+    archived: { type: Boolean, default: false },
+    starred: { type: Boolean, default: false },
+  },
+  { timestamps: true },
+)
 
-async function ensureFile() {
-  await fs.mkdir(DATA_DIR, { recursive: true })
-  try {
-    await fs.access(DATA_FILE)
-  } catch {
-    await fs.writeFile(DATA_FILE, '[]', 'utf8')
+const Opportunity =
+  mongoose.models.Opportunity || mongoose.model('Opportunity', opportunitySchema)
+
+export async function connectDatabase() {
+  if (mongoose.connection.readyState === 1) return
+  if (!process.env.MONGODB_URI) {
+    throw new Error('MONGODB_URI is not configured')
+  }
+  if (!connectionPromise) {
+    connectionPromise = mongoose.connect(process.env.MONGODB_URI, {
+      bufferCommands: false,
+    }).catch((error) => {
+      connectionPromise = undefined
+      throw error
+    })
+  }
+  await connectionPromise
+}
+
+function serialize(doc) {
+  return {
+    id: doc._id.toString(),
+    name: doc.name,
+    email: doc.email,
+    company: doc.company,
+    type: doc.type,
+    budget: doc.budget,
+    message: doc.message,
+    read: doc.read,
+    archived: doc.archived,
+    starred: doc.starred,
+    createdAt: doc.createdAt.toISOString(),
   }
 }
 
 export async function readAll() {
-  await ensureFile()
-  try {
-    const raw = await fs.readFile(DATA_FILE, 'utf8')
-    const parsed = JSON.parse(raw)
-    return Array.isArray(parsed) ? parsed : []
-  } catch {
-    return []
-  }
-}
-
-function persist(list) {
-  // chain writes; write to a temp file then atomically rename
-  writeChain = writeChain.then(async () => {
-    await ensureFile()
-    const tmp = `${DATA_FILE}.${Date.now()}.tmp`
-    await fs.writeFile(tmp, JSON.stringify(list, null, 2), 'utf8')
-    await fs.rename(tmp, DATA_FILE)
-  })
-  return writeChain
-}
-
-function makeId() {
-  return `opp_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`
+  await connectDatabase()
+  const docs = await Opportunity.find().sort({ createdAt: -1 }).lean()
+  return docs.map(serialize)
 }
 
 export async function createOpportunity(input) {
-  const list = await readAll()
-  const entry = {
-    id: makeId(),
+  await connectDatabase()
+  const doc = await Opportunity.create({
     name: String(input.name || '').slice(0, 120),
     email: String(input.email || '').slice(0, 160),
     company: String(input.company || '').slice(0, 160),
     type: String(input.type || 'General').slice(0, 60),
     budget: String(input.budget || '').slice(0, 60),
     message: String(input.message || '').slice(0, 4000),
-    read: false,
-    archived: false,
-    starred: false,
-    createdAt: new Date().toISOString(),
-  }
-  list.push(entry)
-  await persist(list)
-  return entry
+  })
+  return serialize(doc)
 }
 
 export async function updateOpportunity(id, patch) {
-  const list = await readAll()
-  const idx = list.findIndex((o) => o.id === id)
-  if (idx === -1) return null
-  const allowed = ['read', 'archived', 'starred']
-  for (const key of allowed) {
-    if (key in patch) list[idx][key] = Boolean(patch[key])
+  await connectDatabase()
+  if (!mongoose.isValidObjectId(id)) return null
+  const update = {}
+  for (const key of ['read', 'archived', 'starred']) {
+    if (key in patch) update[key] = Boolean(patch[key])
   }
-  await persist(list)
-  return list[idx]
+  const doc = await Opportunity.findByIdAndUpdate(id, update, { new: true })
+  return doc ? serialize(doc) : null
 }
 
 export async function deleteOpportunity(id) {
-  const list = await readAll()
-  const next = list.filter((o) => o.id !== id)
-  if (next.length === list.length) return false
-  await persist(next)
-  return true
+  await connectDatabase()
+  if (!mongoose.isValidObjectId(id)) return false
+  const result = await Opportunity.findByIdAndDelete(id)
+  return Boolean(result)
 }
 
 export async function getStats() {
-  const list = await readAll()
-  return {
-    total: list.length,
-    unread: list.filter((o) => !o.read && !o.archived).length,
-    starred: list.filter((o) => o.starred && !o.archived).length,
-    archived: list.filter((o) => o.archived).length,
-  }
+  await connectDatabase()
+  const [total, unread, starred, archived] = await Promise.all([
+    Opportunity.countDocuments(),
+    Opportunity.countDocuments({ read: false, archived: false }),
+    Opportunity.countDocuments({ starred: true, archived: false }),
+    Opportunity.countDocuments({ archived: true }),
+  ])
+  return { total, unread, starred, archived }
 }
